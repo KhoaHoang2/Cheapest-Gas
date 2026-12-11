@@ -1,0 +1,59 @@
+name: Find Cheapest Gas
+
+on:
+  workflow_dispatch:
+    inputs:
+      location:
+        description: "ZIP code, City/State, or lat,lon"
+        required: true
+        default: "60173"
+      fuel_type:
+        description: "Fuel Type"
+        required: false
+        default: "regular"
+        type: choice
+        options:
+          - regular
+          - midgrade
+          - premium
+          - diesel
+      brand:
+        description: "Preferred Brand (or 'any')"
+        required: false
+        default: "any"
+      gallons:
+        description: "Gallons to fill"
+        required: false
+        default: "12"
+      mpg:
+        description: "Vehicle MPG"
+        required: false
+        default: "28"
+
+jobs:
+  find-gas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Gas Optimizer & Send Email
+        env:
+          SCRAPPA_API_KEY: ${{ secrets.SCRAPPA_API_KEY }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          INPUT_LOCATION: ${{ inputs.location }}
+          INPUT_FUEL_TYPE: ${{ inputs.fuel_type }}
+          INPUT_BRAND: ${{ inputs.brand }}
+          INPUT_GALLONS: ${{ inputs.gallons }}
+          INPUT_MPG: ${{ inputs.mpg }}
+        run: python gas_finder.py
+
