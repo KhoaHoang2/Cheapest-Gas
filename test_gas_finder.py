@@ -1,5 +1,7 @@
 """Unit tests for gas_finder.py using mocked Scrappa API responses."""
 
+import os
+import smtplib
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -239,6 +241,53 @@ class TestBuildEmailHtml(unittest.TestCase):
         html = gas_finder.build_email_html([], "99999", "diesel", 12.0, 28.0)
         self.assertIn("No matching gas stations found for '99999' (diesel).", html)
         self.assertIn("Try broadening your brand filter", html)
+
+
+class TestSendEmail(unittest.TestCase):
+    def test_missing_or_empty_credentials_raises(self) -> None:
+        with patch.dict(os.environ, {"GMAIL_ADDRESS": "", "GMAIL_APP_PASSWORD": ""}, clear=False):
+            with self.assertRaises(ValueError):
+                gas_finder.send_email("Test", "<p>Body</p>")
+
+    @patch("gas_finder.smtplib.SMTP_SSL")
+    def test_strips_spaces_from_app_password(self, mock_ssl: MagicMock) -> None:
+        mock_server = mock_ssl.return_value.__enter__.return_value
+        with patch.dict(
+            os.environ,
+            {
+                "GMAIL_ADDRESS": " user@gmail.com \n",
+                "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop\n",
+            },
+            clear=False,
+        ):
+            gas_finder.send_email("Subject", "<p>Hi</p>")
+
+        mock_ssl.assert_called_once_with("smtp.gmail.com", 465, timeout=20)
+        mock_server.login.assert_called_once_with("user@gmail.com", "abcdefghijklmnop")
+        mock_server.sendmail.assert_called_once()
+
+    @patch("gas_finder.smtplib.SMTP")
+    @patch("gas_finder.smtplib.SMTP_SSL")
+    def test_falls_back_to_starttls_on_disconnect(
+        self, mock_ssl: MagicMock, mock_smtp: MagicMock
+    ) -> None:
+        ssl_server = mock_ssl.return_value.__enter__.return_value
+        ssl_server.login.side_effect = smtplib.SMTPServerDisconnected(
+            "Connection unexpectedly closed"
+        )
+        tls_server = mock_smtp.return_value.__enter__.return_value
+
+        with patch.dict(
+            os.environ,
+            {"GMAIL_ADDRESS": "user@gmail.com", "GMAIL_APP_PASSWORD": "abcdefghijklmnop"},
+            clear=False,
+        ):
+            gas_finder.send_email("Subject", "<p>Hi</p>")
+
+        mock_smtp.assert_called_once_with("smtp.gmail.com", 587, timeout=20)
+        tls_server.starttls.assert_called_once()
+        tls_server.login.assert_called_once_with("user@gmail.com", "abcdefghijklmnop")
+        tls_server.sendmail.assert_called_once()
 
 
 if __name__ == "__main__":

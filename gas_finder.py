@@ -231,9 +231,14 @@ def build_email_html(
 
 def send_email(subject: str, html_body: str) -> None:
     """Sends the HTML report via Gmail SMTP."""
-    sender = os.environ["GMAIL_ADDRESS"]
-    app_password = os.environ["GMAIL_APP_PASSWORD"]
-    recipient = os.environ.get("RECIPIENT_EMAIL", sender)
+    sender = os.environ.get("GMAIL_ADDRESS", "").strip()
+    app_password = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())
+    recipient = os.environ.get("RECIPIENT_EMAIL", "").strip() or sender
+
+    if not sender or not app_password:
+        raise ValueError(
+            "Missing GMAIL_ADDRESS or GMAIL_APP_PASSWORD environment variable."
+        )
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -241,9 +246,17 @@ def send_email(subject: str, html_body: str) -> None:
     msg["To"] = recipient
     msg.attach(MIMEText(html_body, "html"))
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-        server.login(sender, app_password)
-        server.sendmail(sender, recipient, msg.as_string())
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+            server.login(sender, app_password)
+            server.sendmail(sender, recipient, msg.as_string())
+    except smtplib.SMTPServerDisconnected:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(sender, app_password)
+            server.sendmail(sender, recipient, msg.as_string())
 
 
 def main() -> None:
